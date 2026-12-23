@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <meta name="description" content="Персональный план подготовки к производственной практике по QA в «Векас».">
+  <title>QA · Векас</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="curriculum.js"></script>
+  <script defer src="tests.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#plan" aria-label="Главная, план подготовки">
+        <span class="brand-mark" aria-hidden="true">qa<span>.</span></span>
+        <span class="brand-text"><strong>Векас</strong><small>Практика · 2027</small></span>
+      </a>
+      <nav class="navigation" aria-label="Основное меню">
+        <a href="#plan" data-page="plan">План</a>
+        <a href="#tests" data-page="tests">Тесты</a>
+        <a href="#results" data-page="results">Результаты</a>
+      </nav>
+      <button class="button button-quiet top-export" data-action="export" title="Скачать файл прогресса">
+        <span aria-hidden="true">↓</span> Сохранить
+      </button>
+    </div>
+  </header>
+  <main class="layout" id="app" tabindex="-1"></main>
+  <footer class="footer"><span>Подготовка к производственной практике</span><span>23 декабря 2026 — 20 января 2027</span></footer>
+  <dialog id="modal" aria-labelledby="modal-title"><div id="modal-body"></div></dialog>
+  <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <div id="notification" class="notification" role="status" aria-live="polite"></div>
+  <noscript>Для работы приложения включи JavaScript в браузере.</noscript>
+</body>
+</html>
