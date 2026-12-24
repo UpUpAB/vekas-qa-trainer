@@ -86,10 +86,20 @@ h3 { font-size: 16px; line-height: 1.35; letter-spacing: -.012em; }
 .tag.done { color: #326048; background: var(--green-soft); }
 .tag.now { color: #315329; background: #dcebcf; }
 .lesson-side { display: flex; align-items: center; gap: 13px; }
-.status-button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #cbd4c8; background: #fff; color: #53665b; border-radius: 10px; transition: background .15s, border-color .15s; }
-.status-button:hover { border-color: var(--green); background: var(--green-soft); }
-.status-button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: white; }
-.status-button svg { width: 18px; height: 18px; }
+.part-checks { display: grid; gap: 2px; }
+.part-check { display: flex; align-items: center; gap: 7px; min-height: 28px; color: var(--muted); font-size: 12px; font-weight: 550; cursor: pointer; }
+.part-check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--green); cursor: pointer; }
+.part-check:has(:checked) { color: var(--green); }
+.day-plan { margin: 16px 0; padding: 14px; border-radius: 12px; background: var(--green-soft); color: var(--green); }
+.day-plan p, .reading p { margin: 5px 0 0; font-size: 14px; }
+.reading { margin: 0 0 14px; line-height: 1.55; }
+.reading-role { color: var(--green); display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+.skip { font-size: 13px; padding-left: 12px; border-left: 3px solid var(--line); }
+.pause { margin: 21px 0; padding: 8px; background: var(--bg, #f4f6f1); border-radius: 10px; text-align: center; color: var(--muted); font-size: 13px; }
+.modal-body h3 { margin-top: 20px; }
+.day-progress { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 12px; }
+.day-progress .part-checks { margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.day-progress .part-check { font-size: 14px; min-height: 38px; }
 .lesson-arrow { border: 0; color: var(--muted); font-size: 22px; padding: 4px; background: transparent; line-height: 1; }
 .sidebar { display: grid; gap: 15px; }
 .side-card { padding: 20px; }
@@ -195,7 +205,7 @@ textarea { display: block; width: 100%; padding: 12px; resize: vertical; border:
   .lesson-main button { font-size: 14px; }
   .lesson-side { gap: 4px; }
   .lesson-arrow { display: none; }
-  .status-button { height: 34px; width: 34px; }
+
   .sidebar { grid-template-columns: 1fr; }
   .side-card { padding: 17px; }
   .test-card { padding: 15px; grid-template-columns: 1fr; gap: 10px; }
@@ -212,3 +222,13 @@ textarea { display: block; width: 100%; padding: 12px; resize: vertical; border:
   .modal-actions .button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+
+@media (max-width: 700px) {
+  .lesson { grid-template-columns: 48px minmax(0, 1fr); gap: 5px 10px; }
+  .lesson-side { grid-column: 2; }
+  .lesson-arrow { display: none; }
+  .lesson-side .part-checks { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  .part-check { min-height: 36px; font-size: 12px; }
+  .lesson-date strong { white-space: nowrap; font-size: 16px; }
+  .lesson-date span { overflow-wrap: anywhere; }
+}

@@ -11,9 +11,6 @@ let filter = 'all';
 let noticeTimer;
 let storageAvailable = true;
 
-const iconCheck = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="m5 12 4 4 10-10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const iconEmpty = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.5"/></svg>';
-
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
@@ -21,9 +18,12 @@ function escapeHtml(value) {
 function initialState() {
   const marks = Object.create(null);
   for (const lesson of lessons) {
-    if (lesson.completed) marks[lesson.id] = { done: true, updatedAt: `${lesson.date}T12:00:00.000Z` };
+    if (lesson.completed) {
+      const completed = { done: true, updatedAt: `${lesson.date}T12:00:00.000Z` };
+      marks[lesson.id] = { material: completed, practice: completed };
+    }
   }
-  return { schemaVersion: 1, marks, attempts: [] };
+  return { schemaVersion: 2, marks, attempts: [] };
 }
 
 function validDate(value) {
@@ -31,14 +31,33 @@ function validDate(value) {
 }
 
 function normalizeState(data) {
-  if (!data || data.schemaVersion !== 1 || !data.marks || typeof data.marks !== 'object' || Array.isArray(data.marks) || !Array.isArray(data.attempts)) {
+  if (!data || ![1, 2].includes(data.schemaVersion) || !data.marks || typeof data.marks !== 'object' || Array.isArray(data.marks) || !Array.isArray(data.attempts)) {
     throw new Error('Файл не соответствует формату прогресса Vekas QA.');
   }
   const normalized = initialState();
+  // Старые отметки относились ко всему диапазону сразу.
+  const splitDays = {
+    fundamentals: ['principles'], types: ['quality-types'], design: ['design-data'],
+    'assignment-work': ['assignment-work-2', 'assignment-work-3'],
+    submission: ['rehearsal', 'handover']
+  };
   for (const [id, mark] of Object.entries(data.marks)) {
-    if (!lessonById.has(id)) continue;
-    if (!mark || typeof mark.done !== 'boolean' || !validDate(mark.updatedAt)) throw new Error('В файле есть некорректная отметка занятия.');
-    normalized.marks[id] = { done: mark.done, updatedAt: mark.updatedAt };
+    if (!lessonById.has(id) && id !== 'extra') continue;
+    const parts = data.schemaVersion === 1 ? { material: mark, practice: mark } : mark;
+    if (!parts || typeof parts !== 'object' || Array.isArray(parts)) throw new Error('Некорректная запись занятия.');
+    if (id === 'extra' && data.schemaVersion === 2) continue;
+    const targets = id === 'extra' ? ['review'] : data.schemaVersion === 1 ? [id, ...(splitDays[id] || [])] : [id];
+    for (const part of ['material', 'practice']) {
+      if (id === 'extra' && part === 'practice') continue;
+      if (id === 'review' && data.schemaVersion === 1 && data.marks.extra && part === 'material') continue;
+      if (!(part in parts)) continue;
+      const value = parts[part];
+      if (!value || typeof value.done !== 'boolean' || !validDate(value.updatedAt)) throw new Error('В файле есть некорректная отметка занятия.');
+      for (const target of targets) {
+        normalized.marks[target] ??= {};
+        normalized.marks[target][part] = { done: value.done, updatedAt: value.updatedAt };
+      }
+    }
   }
   const ids = new Set();
   for (const attempt of data.attempts) {
@@ -113,7 +132,9 @@ function dateParts(lesson) {
   return { days, month };
 }
 
-function isDone(id) { return Boolean(state.marks[id]?.done); }
+function marked(id, part) { return Boolean(state.marks[id]?.[part]?.done); }
+function isDone(id) { return marked(id, 'material') && marked(id, 'practice'); }
+function hasStarted(id) { return marked(id, 'material') || marked(id, 'practice'); }
 
 function activeLesson(lesson) {
   const today = currentDate();
@@ -141,6 +162,7 @@ function scoreText(attempt) {
 function status(lesson) {
   if (lesson.type === 'Отдых') return 'Отдых';
   if (isDone(lesson.id)) return 'Выполнено';
+  if (hasStarted(lesson.id)) return 'В процессе';
   if (activeLesson(lesson)) return 'По плану сегодня';
   if ((lesson.end || lesson.date) < currentDate()) return 'Срок прошёл';
   return 'Запланировано';
@@ -177,8 +199,18 @@ function sidebar() {
     <section class="card side-card"><h2>Контроль знаний</h2><p>Проверки с ментором по мере изучения тем.</p>
       ${upcoming.length ? upcoming.map(lesson => `<div class="note"><span class="note-dot"></span><div><div class="note-title">${escapeHtml(lesson.title)}</div><p>${dateLabel(lesson.date, lesson.end)}</p></div></div>`).join('') : '<div class="note"><p>Все собеседования выполнены.</p></div>'}
     </section>
-    <section class="card side-card"><h2>Мой прогресс</h2><p>${storageAvailable ? 'Данные сохраняются автоматически в этом браузере.' : 'Автосохранение недоступно. Скачивай файл прогресса.'} Перенеси их на другое устройство или отправь отчёт ментору.</p><div class="side-actions">${button('copy-report', 'Скопировать отчёт', 'primary')}${button('export', 'Скачать JSON')}${button('import', 'Импортировать JSON')}</div></section>
+    <section class="card side-card"><h2>Мой прогресс</h2><p>${storageAvailable ? 'Прогресс хранится в этом браузере. Для другого устройства перенеси JSON.' : 'Автосохранение недоступно. Скачивай файл прогресса.'} Отчёт можно скопировать для ментора.</p><div class="side-actions">${button('copy-report', 'Скопировать отчёт', 'primary')}${button('export', 'Скачать JSON')}${button('import', 'Импортировать JSON')}</div></section>
   </aside>`;
+}
+
+function progressControls(lesson) {
+  if (lesson.type === 'Отдых') return '';
+  const labels = lesson.id === 'interview'
+    ? { material: 'Интервью пройдено', practice: 'Уровень определён' }
+    : { material: 'Материал изучен', practice: 'Практика выполнена' };
+  return '<div class="part-checks">' + Object.entries(labels).map(([part, label]) =>
+    `<label class="part-check"><input type="checkbox" data-action="mark-part" data-id="${lesson.id}" data-part="${part}" aria-label="${label}: ${escapeHtml(lesson.title)}" ${marked(lesson.id, part) ? 'checked' : ''}>${label}</label>`
+  ).join('') + '</div>';
 }
 
 function lessonRow(lesson) {
@@ -189,8 +221,8 @@ function lessonRow(lesson) {
   const currentTag = activeLesson(lesson) && !done && lesson.type !== 'Отдых' ? '<span class="tag now">Сегодня</span>' : '';
   return `<div class="lesson${activeLesson(lesson) && !done && lesson.type !== 'Отдых' ? ' active' : ''}">
     <div class="lesson-date"><strong>${parts.days}</strong><span>${parts.month}</span></div>
-    <div class="lesson-main"><button type="button" data-action="lesson" data-id="${lesson.id}">${escapeHtml(lesson.title)}</button><div class="lesson-meta">${typeTag(lesson)}${currentTag}${quizTag ? `<span>${quizTag}</span>` : ''}${done ? '<span class="tag done">Готово</span>' : ''}</div></div>
-    <div class="lesson-side">${lesson.type !== 'Отдых' ? `<button type="button" class="status-button" data-action="toggle" data-id="${lesson.id}" aria-pressed="${done}" aria-label="${done ? 'Снять отметку' : 'Отметить выполненным'}: ${escapeHtml(lesson.title)}" title="${done ? 'Снять отметку' : 'Отметить выполненным'}">${done ? iconCheck : iconEmpty}</button>` : ''}<button type="button" class="lesson-arrow" data-action="lesson" data-id="${lesson.id}" aria-label="Открыть ${escapeHtml(lesson.title)}">›</button></div>
+    <div class="lesson-main"><button type="button" data-action="lesson" data-id="${lesson.id}">${escapeHtml(lesson.title)}</button><div class="lesson-meta">${typeTag(lesson)}${lesson.id !== 'interview' && lesson.type !== 'Отдых' ? '<span>2 ч</span>' : ''}${currentTag}${quizTag ? `<span>${quizTag}</span>` : ''}${done ? '<span class="tag done">Готово</span>' : hasStarted(lesson.id) ? '<span class="tag now">1 из 2</span>' : ''}</div></div>
+    <div class="lesson-side">${progressControls(lesson)}<button type="button" class="lesson-arrow" data-action="lesson" data-id="${lesson.id}" aria-label="Открыть ${escapeHtml(lesson.title)}">›</button></div>
   </div>`;
 }
 
@@ -201,7 +233,7 @@ function renderPlan() {
     if (!visible.length) return '';
     return `<section class="group"><div class="group-caption"><strong>${escapeHtml(section.title)}</strong><span>${escapeHtml(section.subtitle)}</span></div><div class="card lesson-card">${visible.map(lessonRow).join('')}</div></section>`;
   }).join('');
-  return `${pageHeading('План подготовки', 'Производственная практика · QA-тестирование')}
+  return `${pageHeading('План подготовки', 'QA · 2 часа в день с практикой и перерывом')}
     <section class="hero" aria-label="Общий прогресс"><div><div class="hero-label">Прогресс обучения</div><div class="hero-numbers"><strong>${metrics.percent}%</strong><span>${metrics.done} из ${metrics.total} занятий</span></div><div class="progress-track" role="progressbar" aria-label="Прогресс курса" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${metrics.percent}"><div class="progress-fill" style="width:${metrics.percent}%"></div></div></div><div class="hero-stats"><div><strong>${metrics.tested}</strong><span>Тестов пройдено</span></div><div><strong>${metrics.deadline}</strong><span>Дней до сдачи</span></div></div></section>
     <div class="content-grid"><div class="main-column"><div class="section-heading"><h2>Расписание</h2><div class="filters" aria-label="Фильтр занятий">${[['all', 'Все'], ['todo', 'Осталось'], ['done', 'Готово']].map(([value, name]) => `<button type="button" class="filter" data-action="filter" data-id="${value}" aria-pressed="${filter === value}">${name}</button>`).join('')}</div></div>${groups || '<div class="card empty">Нет занятий с выбранным статусом.</div>'}</div>${sidebar()}</div>`;
 }
@@ -255,19 +287,53 @@ function openLesson(id) {
   const done = isDone(id);
   const quiz = quizFor(lesson);
   const last = attemptsFor(lesson)[0];
-  const materials = (lesson.sources || []).map(source => `<a class="source-link" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.label)} <span aria-hidden="true">↗</span></a>`).join('');
+  const materials = (lesson.sources || []).map((source, index) => `
+    <div class="reading"><span class="reading-role">${index === 0 ? 'Прочитать' : escapeHtml(source.role)}</span>
+      <a class="source-link" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.label)} <span aria-hidden="true">↗</span></a>
+      <p>${escapeHtml(source.section)}</p>
+    </div>`).join('');
   const quizAction = quiz ? (done ? button('quiz', last ? 'Пройти тест снова' : 'Пройти тест', 'primary', id) : '<p>После выполнения занятия откроется тест.</p>') : lesson.type === 'Теория' ? (done ? button('request-quiz', 'Запросить тест', 'secondary', id) : '<p>После изучения темы можно запросить тест у ментора.</p>') : '';
-  openModal(lesson.title, `<div class="lesson-meta" style="margin:0 0 20px">${typeTag(lesson)}<span>${dateLabel(lesson.date, lesson.end)}</span><span class="tag ${done ? 'done' : ''}">${status(lesson)}</span></div><h3>Что сделать</h3><ul>${lesson.tasks.map(task => `<li>${escapeHtml(task)}</li>`).join('')}</ul>${materials ? `<h3>Материалы</h3><div class="source-list">${materials}</div>` : ''}${quizAction}${last ? `<p style="margin-top:10px">Последний тест: ${scoreText(last)}. ${button('result', 'Посмотреть ответы', 'secondary', last.id)}</p>` : ''}${lesson.type !== 'Отдых' ? `<div class="modal-actions">${button('toggle-modal', done ? 'Снять отметку' : 'Отметить выполненным', done ? 'secondary' : 'primary', id)}${button('close', 'Закрыть')}</div>` : ''}`);
+  const tasks = `<ul>${lesson.tasks.map(task => `<li>${escapeHtml(task)}</li>`).join('')}</ul>`;
+  const meta = `<div class="lesson-meta">${typeTag(lesson)}<span>${dateLabel(lesson.date, lesson.end)}</span><span class="tag ${done ? 'done' : ''}">${status(lesson)}</span></div>`;
+  if (lesson.id === 'interview' || lesson.type === 'Отдых') {
+    openModal(lesson.title, meta + tasks + progressControls(lesson));
+    return;
+  }
+  const [study, practice, check, review] = lesson.minutes || [35, 45, 20];
+  const readingBlock = materials || `<p>${escapeHtml(lesson.material)}</p>`;
+  openModal(lesson.title, `${meta}
+    <div class="day-plan">
+      <strong>2 часа · ${lesson.minutes?.length === 4 ? 'Интервью и разбор' : 'Занятие с практикой'}</strong>
+      ${lesson.minutes ? '' : '<p>10 мин · Вспомни без подсказок две идеи из прошлых занятий. В первый день опирайся на интервью.</p>'}
+    </div>
+    <h3>Материал · ${study} мин</h3>${readingBlock}
+    ${lesson.skip ? `<p class="skip"><strong>Что пропустить.</strong> ${escapeHtml(lesson.skip)}</p>` : ''}
+    <div class="pause">Перерыв · 10 мин</div>
+    <h3>Практика · ${practice} мин</h3>${tasks}
+    <h3>Проверка знаний · ${check} мин</h3><p>${escapeHtml(lesson.check)}</p>
+    ${review ? `<h3>Разбор · ${review} мин</h3><p>${escapeHtml(lesson.recap)}</p>` : ''}
+    <div class="day-progress">${progressControls(lesson)}${quizAction}</div>
+    ${last ? `<p>Последний тест: ${scoreText(last)}. ${button('result', 'Посмотреть ответы', 'secondary', last.id)}</p>` : ''}
+    <div class="modal-actions">${button('close', 'Закрыть')}</div>`);
 }
 
-function toggleLesson(id, reopen = false) {
+function togglePart(target) {
+  const { id, part } = target.dataset;
   const lesson = lessonById.get(id);
-  if (!lesson || lesson.type === 'Отдых') return;
-  state.marks[id] = { done: !isDone(id), updatedAt: new Date().toISOString() };
+  if (!lesson || lesson.type === 'Отдых' || !['material', 'practice'].includes(part)) return;
+  const reopen = modal.open;
+  const position = modal.scrollTop;
+  state.marks[id] ??= {};
+  state.marks[id][part] = { done: target.checked, updatedAt: new Date().toISOString() };
   saveState();
   render();
-  if (reopen) openLesson(id);
-  if (storageAvailable) notify(isDone(id) ? 'Занятие выполнено.' : 'Отметка снята.');
+  if (reopen) {
+    openLesson(id);
+    modal.scrollTop = position;
+  }
+  const container = reopen ? modalBody : app;
+  container.querySelector(`[data-id="${id}"][data-part="${part}"]`)?.focus({ preventScroll: true });
+  if (storageAvailable) notify(isDone(id) ? 'Занятие выполнено.' : 'Прогресс сохранён.');
 }
 
 function openQuiz(id) {
@@ -352,9 +418,11 @@ function attemptReport(attempt) {
 
 function fullReport() {
   const metrics = stats();
+  const started = requiredLessons.filter(lesson => hasStarted(lesson.id) && !isDone(lesson.id));
+  const partial = started.map(lesson => `- ${lesson.title}: ${marked(lesson.id, 'material') ? 'материал изучен' : 'практика выполнена'}`);
   const completed = requiredLessons.filter(lesson => isDone(lesson.id));
   const sorted = [...state.attempts].sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt));
-  return [`Отчёт по подготовке к практике в «Векас»`, `Занятия выполнены: ${metrics.done} из ${metrics.total} (${metrics.percent}%)`, `Выполненные занятия:\n${completed.map(lesson => `- ${lesson.title}`).join('\n') || 'Пока нет'}`, `Следующее занятие: ${requiredLessons.find(lesson => !isDone(lesson.id))?.title || 'Все занятия выполнены'}`, `Попытки тестов: ${sorted.length}`, ...sorted.map(attemptReport)].join('\n\n');
+  return [`Отчёт по подготовке к практике в «Векас»`, `Занятия выполнены: ${metrics.done} из ${metrics.total} (${metrics.percent}%)`, `Выполненные занятия:\n${completed.map(lesson => `- ${lesson.title}`).join('\n') || 'Пока нет'}`, `В процессе:\n${partial.join('\n') || 'Пока нет'}`, `Следующее занятие: ${requiredLessons.find(lesson => !isDone(lesson.id))?.title || 'Все занятия выполнены'}`, `Попытки тестов: ${sorted.length}`, ...sorted.map(attemptReport)].join('\n\n');
 }
 
 async function copyText(text, title = 'Отчёт для ментора') {
@@ -389,7 +457,11 @@ async function readImport(file) {
   try {
     const imported = normalizeState(JSON.parse(await file.text()));
     for (const [id, mark] of Object.entries(imported.marks)) {
-      if (!state.marks[id] || Date.parse(mark.updatedAt) > Date.parse(state.marks[id].updatedAt)) state.marks[id] = mark;
+      state.marks[id] ??= {};
+      for (const [part, entry] of Object.entries(mark)) {
+        const previous = state.marks[id][part];
+        if (!previous || Date.parse(entry.updatedAt) > Date.parse(previous.updatedAt)) state.marks[id][part] = entry;
+      }
     }
     const ids = new Set(state.attempts.map(attempt => attempt.id));
     for (const attempt of imported.attempts) {
@@ -411,8 +483,7 @@ document.addEventListener('click', event => {
   const { action, id } = target.dataset;
   switch (action) {
     case 'lesson': openLesson(id); break;
-    case 'toggle': toggleLesson(id); break;
-    case 'toggle-modal': toggleLesson(id, true); break;
+    case 'mark-part': togglePart(target); break;
     case 'filter': filter = id; render(); break;
     case 'close': modal.close(); break;
     case 'quiz': openQuiz(id); break;
