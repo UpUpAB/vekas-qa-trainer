@@ -30,6 +30,12 @@ function validDate(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
+// Старые отметки по заданию храним в JSON, но не учитываем в прогрессе Python.
+const archivedLessons = new Set([
+  'assignment-analysis', 'assignment-work', 'assignment-work-2', 'assignment-work-3',
+  'assignment-review', 'final-interview', 'submission', 'rehearsal', 'handover'
+]);
+
 function normalizeState(data) {
   if (!data || ![1, 2].includes(data.schemaVersion) || !data.marks || typeof data.marks !== 'object' || Array.isArray(data.marks) || !Array.isArray(data.attempts)) {
     throw new Error('Файл не соответствует формату прогресса Vekas QA.');
@@ -42,7 +48,7 @@ function normalizeState(data) {
     submission: ['rehearsal', 'handover']
   };
   for (const [id, mark] of Object.entries(data.marks)) {
-    if (!lessonById.has(id) && id !== 'extra') continue;
+    if (!lessonById.has(id) && !archivedLessons.has(id) && id !== 'extra') continue;
     const parts = data.schemaVersion === 1 ? { material: mark, practice: mark } : mark;
     if (!parts || typeof parts !== 'object' || Array.isArray(parts)) throw new Error('Некорректная запись занятия.');
     if (id === 'extra' && data.schemaVersion === 2) continue;
@@ -176,7 +182,7 @@ function stats() {
 }
 
 function typeTag(lesson) {
-  const styles = { 'Теория': '', 'Практика': 'practice', 'Проверка': 'check', 'Отдых': '' };
+  const styles = { 'Python': 'practice', 'Теория': '', 'Практика': 'practice', 'Проверка': 'check', 'Отдых': '' };
   return `<span class="tag ${styles[lesson.type] || ''}">${escapeHtml(lesson.type)}</span>`;
 }
 
@@ -233,13 +239,13 @@ function renderPlan() {
     if (!visible.length) return '';
     return `<section class="group"><div class="group-caption"><strong>${escapeHtml(section.title)}</strong><span>${escapeHtml(section.subtitle)}</span></div><div class="card lesson-card">${visible.map(lessonRow).join('')}</div></section>`;
   }).join('');
-  return `${pageHeading('План подготовки', 'QA · 2 часа в день с практикой и перерывом')}
-    <section class="hero" aria-label="Общий прогресс"><div><div class="hero-label">Прогресс обучения</div><div class="hero-numbers"><strong>${metrics.percent}%</strong><span>${metrics.done} из ${metrics.total} занятий</span></div><div class="progress-track" role="progressbar" aria-label="Прогресс курса" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${metrics.percent}"><div class="progress-fill" style="width:${metrics.percent}%"></div></div></div><div class="hero-stats"><div><strong>${metrics.tested}</strong><span>Тестов пройдено</span></div><div><strong>${metrics.deadline}</strong><span>Дней до сдачи</span></div></div></section>
+  return `${pageHeading('План подготовки', 'QA до 11 января · Python с 12 по 19 января · 2 ч в день')}
+    <section class="hero" aria-label="Общий прогресс"><div><div class="hero-label">Прогресс обучения</div><div class="hero-numbers"><strong>${metrics.percent}%</strong><span>${metrics.done} из ${metrics.total} занятий</span></div><div class="progress-track" role="progressbar" aria-label="Прогресс курса" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${metrics.percent}"><div class="progress-fill" style="width:${metrics.percent}%"></div></div></div><div class="hero-stats"><div><strong>${metrics.tested}</strong><span>Тестов пройдено</span></div><div><strong>${metrics.deadline}</strong><span>Дней до конца плана</span></div></div></section>
     <div class="content-grid"><div class="main-column"><div class="section-heading"><h2>Расписание</h2><div class="filters" aria-label="Фильтр занятий">${[['all', 'Все'], ['todo', 'Осталось'], ['done', 'Готово']].map(([value, name]) => `<button type="button" class="filter" data-action="filter" data-id="${value}" aria-pressed="${filter === value}">${name}</button>`).join('')}</div></div>${groups || '<div class="card empty">Нет занятий с выбранным статусом.</div>'}</div>${sidebar()}</div>`;
 }
 
 function renderTests() {
-  const testLessons = requiredLessons.filter(lesson => lesson.type === 'Теория' || quizFor(lesson));
+  const testLessons = requiredLessons.filter(lesson => lesson.type === 'Теория' || lesson.type === 'Python' || quizFor(lesson));
   const available = testLessons.filter(lesson => quizFor(lesson));
   const pending = testLessons.filter(lesson => !quizFor(lesson));
   return `${pageHeading('Тесты по темам', 'Проверяй знания после изучения материала. Открытые ответы разбираем с ментором.')}
@@ -281,6 +287,12 @@ function openModal(title, content) {
   modal.scrollTop = 0;
 }
 
+function pythonReview(lesson) {
+  return `<div class="day-plan"><strong>Разбор с ментором</strong>
+    <p>Скопируй запрос и вставь в чат вместе с кодом и результатом запуска.</p>
+    ${button('python-review', 'Скопировать запрос на разбор', 'secondary', lesson.id)}</div>`;
+}
+
 function openLesson(id) {
   const lesson = lessonById.get(id);
   if (!lesson) return;
@@ -292,7 +304,7 @@ function openLesson(id) {
       <a class="source-link" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.label)} <span aria-hidden="true">↗</span></a>
       <p>${escapeHtml(source.section)}</p>
     </div>`).join('');
-  const quizAction = quiz ? (done ? button('quiz', last ? 'Пройти тест снова' : 'Пройти тест', 'primary', id) : '<p>После выполнения занятия откроется тест.</p>') : lesson.type === 'Теория' ? (done ? button('request-quiz', 'Запросить тест', 'secondary', id) : '<p>После изучения темы можно запросить тест у ментора.</p>') : '';
+  const quizAction = quiz ? (done ? button('quiz', last ? 'Пройти тест снова' : 'Пройти тест', 'primary', id) : '<p>После выполнения занятия откроется тест.</p>') : (lesson.type === 'Теория' || lesson.type === 'Python') ? (done ? button('request-quiz', 'Запросить тест', 'secondary', id) : '<p>После изучения темы можно запросить тест у ментора.</p>') : '';
   const tasks = `<ul>${lesson.tasks.map(task => `<li>${escapeHtml(task)}</li>`).join('')}</ul>`;
   const meta = `<div class="lesson-meta">${typeTag(lesson)}<span>${dateLabel(lesson.date, lesson.end)}</span><span class="tag ${done ? 'done' : ''}">${status(lesson)}</span></div>`;
   if (lesson.id === 'interview' || lesson.type === 'Отдых') {
@@ -303,7 +315,7 @@ function openLesson(id) {
   const readingBlock = materials || `<p>${escapeHtml(lesson.material)}</p>`;
   openModal(lesson.title, `${meta}
     <div class="day-plan">
-      <strong>2 часа · ${lesson.minutes?.length === 4 ? 'Интервью и разбор' : 'Занятие с практикой'}</strong>
+      <strong>2 часа · ${lesson.id.startsWith('python-') ? 'Python на компьютере' : lesson.minutes?.length === 4 ? 'Интервью и разбор' : 'Занятие с практикой'}</strong>
       ${lesson.minutes ? '' : '<p>10 мин · Вспомни без подсказок две идеи из прошлых занятий. В первый день опирайся на интервью.</p>'}
     </div>
     <h3>Материал · ${study} мин</h3>${readingBlock}
@@ -312,6 +324,7 @@ function openLesson(id) {
     <h3>Практика · ${practice} мин</h3>${tasks}
     <h3>Проверка знаний · ${check} мин</h3><p>${escapeHtml(lesson.check)}</p>
     ${review ? `<h3>Разбор · ${review} мин</h3><p>${escapeHtml(lesson.recap)}</p>` : ''}
+    ${lesson.id.startsWith('python-') ? pythonReview(lesson) : ''}
     <div class="day-progress">${progressControls(lesson)}${quizAction}</div>
     ${last ? `<p>Последний тест: ${scoreText(last)}. ${button('result', 'Посмотреть ответы', 'secondary', last.id)}</p>` : ''}
     <div class="modal-actions">${button('close', 'Закрыть')}</div>`);
@@ -492,6 +505,11 @@ document.addEventListener('click', event => {
     case 'copy-attempt': {
       const attempt = state.attempts.find(entry => entry.id === id);
       if (attempt) copyText(attemptReport(attempt));
+      break;
+    }
+    case 'python-review': {
+      const lesson = lessonById.get(id);
+      if (lesson) copyText(`Python · ${dateLabel(lesson.date)} · ${lesson.title}\n${lesson.tasks.join(' ')}\n${lesson.check}\nДавай по одному вопросу. Если застряну, подскажи без готового решения.\nМой код и результат запуска:\n`, 'Запрос на разбор Python');
       break;
     }
     case 'request-quiz': {
