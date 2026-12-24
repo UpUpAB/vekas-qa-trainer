@@ -150,7 +150,7 @@ function activeLesson(lesson) {
 function quizFor(lesson) { return lesson.quiz && QUIZZES[lesson.quiz]; }
 
 function attemptsFor(lesson) {
-  return state.attempts.filter(attempt => attempt.lessonId === lesson.id).sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+  return state.attempts.filter(attempt => attempt.lessonId === lesson.id && attempt.quizId === lesson.quiz).sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
 }
 
 function score(attempt) {
