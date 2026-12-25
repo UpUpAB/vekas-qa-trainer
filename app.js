@@ -362,7 +362,7 @@ function openQuiz(id) {
     } else {
       const type = question.type === 'multiple' ? 'checkbox' : 'radio';
       input = question.options.map((option, optionIndex) => `<label class="answer-option"><input type="${type}" name="${question.id}" value="${optionIndex}"><span>${escapeHtml(option)}</span></label>`).join('');
-      if (question.type === 'multiple') input = `<p style="margin-bottom:8px;font-size:12px">Выбери все подходящие варианты.</p>${input}`;
+      if (question.type === 'multiple') input = `<p style="margin-bottom:8px;font-size:12px">Выбери ответы. Верных вариантов: ${question.correct.length}.</p>${input}`;
     }
     return `<fieldset class="question" data-question="${question.id}"><legend>${label}</legend>${input}</fieldset>`;
   }).join('');
@@ -412,11 +412,31 @@ function submitQuiz(form) {
   if (storageAvailable) notify('Результат сохранён.');
 }
 
+function answerFeedback(question, item) {
+  // У прежних версий своя формулировка и свой ключ. Не подставляем в них новый разбор.
+  if (!question || question.prompt !== item.prompt) {
+    return item.correct === false ? `<p>Повтори тему: ${escapeHtml(item.review)}</p>` : '';
+  }
+  let feedback;
+  if (question.type === 'text' && question.example) {
+    feedback = `<p><strong>Пример ответа</strong>\n${escapeHtml(question.example)}</p>`;
+  } else if (question.explanations) {
+    feedback = question.options.map((option, i) => {
+      const right = question.correct.includes(i);
+      return `<p><strong>${right ? 'Верно' : 'Неверно'} · ${escapeHtml(option)}</strong>\n${escapeHtml(question.explanations[i])}</p>`;
+    }).join('');
+  } else {
+    return item.correct === false ? `<p>Повтори тему: ${escapeHtml(item.review)}</p>` : '';
+  }
+  return `${feedback}<p><strong>Где повторить.</strong> ${escapeHtml(item.review)}</p>`;
+}
+
 function openResult(id) {
   const attempt = state.attempts.find(entry => entry.id === id);
   if (!attempt) return;
   const result = score(attempt);
-  const details = attempt.items.map((item, index) => `<div class="review-item"><h3>${index + 1}. ${escapeHtml(item.prompt)}</h3><p class="answered">${escapeHtml(item.answer)}</p><span class="tag ${item.correct === true ? 'done' : item.correct === false ? 'check' : ''}">${item.correct === null ? 'Проверит ментор' : item.correct ? 'Верно' : 'Нужно повторить'}</span>${item.correct === false ? `<p>Повтори тему: ${escapeHtml(item.review)}</p>` : ''}</div>`).join('');
+  const questions = QUIZZES[attempt.quizId]?.questions;
+  const details = attempt.items.map((item, index) => `<div class="review-item"><h3>${index + 1}. ${escapeHtml(item.prompt)}</h3><p class="answered"><strong>Твой ответ</strong>\n${escapeHtml(item.answer)}</p><span class="tag ${item.correct === true ? 'done' : item.correct === false ? 'check' : ''}">${item.correct === null ? 'Проверит ментор' : item.correct ? 'Верно' : 'Нужно повторить'}</span>${answerFeedback(questions?.[index], item)}</div>`).join('');
   openModal(attempt.title, `<div class="result-summary"><strong>${result.total ? `${result.correct} / ${result.total}` : 'Ответы записаны'}</strong><p>${result.total ? `${result.percent}% по автоматически проверяемым вопросам.` : ''} ${result.open ? `Открытых ответов для ментора: ${result.open}.` : ''}</p></div>${details}<div class="modal-actions">${button('copy-attempt', 'Скопировать результаты', 'primary', id)}${button('close', 'Закрыть')}</div>`);
 }
 
